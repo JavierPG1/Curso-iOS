@@ -1,0 +1,163 @@
+//
+//  FavPlaces.swift
+//  iOScurso
+//
+//  Created by Jesus Javier Perez Guerrero on 20/08/25.
+//
+
+import SwiftUI
+import MapKit
+
+struct FavPlaces: View {
+    
+    @State var position = MapCameraPosition.region(
+        MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 19.5111400, longitude: -99.1265069),
+            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+        )
+    )
+    
+    @State var places:[Place] = []
+    @State var showPopUp:CLLocationCoordinate2D? = nil
+    @State var name:String = ""
+    @State var fav:Bool = false
+    @State var showSheet:Bool = false
+    
+    let height = stride(from: 0.3, through: 0.3, by: 0.1).map{PresentationDetent.fraction($0)} //Altura del sheet
+    
+    var body: some View {
+        ZStack{
+            MapReader{ proxy in
+                Map(position: $position){
+                    ForEach(places){ place in
+                        Annotation(place.name, coordinate: place.coordinates) {
+                            let color = if place.fav {
+                                Color.green
+                            }else{Color.red}
+                            
+                            Circle().stroke(color, lineWidth: 3)
+                                .fill(.white)
+                                .frame(width: 5, height: 5)
+                        }
+                    }
+                }
+                .onTapGesture { coord in
+                        if let coordinates = proxy.convert(coord, from: .local){
+                            showPopUp = coordinates
+                        }
+                    }
+                .overlay{
+                    VStack{
+                        HStack{
+                            Button("Show List"){
+                                showSheet = true
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(.white)
+                            .cornerRadius(16)
+                            .padding(16)
+                            
+                            Button("Clear all"){
+                                clearPlaces()
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(.white)
+                            .cornerRadius(16)
+                            .padding(16)
+                        }
+                        Spacer()
+                    }
+                    
+                }
+            }
+            
+            if showPopUp != nil{
+                let view = VStack{
+                    Text("Añadir localización").font(.title2).bold()
+                    TextField("Nombre" , text: $name).padding(.bottom, 8)
+                    Toggle("¿Lugar favorito?", isOn: $fav)
+                    Button("Guardar"){
+                        savePlace(name: name, fav: fav, coordinates: showPopUp!)
+                        clearForm()
+                    }
+                }
+                withAnimation{
+                    CustomDialog(closeDialog: {
+                        showPopUp = nil
+                    }, onDismissOutside: false, content: view)
+                }
+            }
+        }.sheet(isPresented: $showSheet) {
+            ScrollView(.horizontal){
+                LazyHStack{
+                    ForEach(places) { place in
+                        let color = if place.fav {Color.green.opacity(0.5)
+                        }else {Color.red.opacity(0.5)}
+                        VStack{
+                            Text(place.name).font(.title3).bold()
+                        }.frame(width: 150, height: 100).cornerRadius(16)
+                            .overlay{
+                                RoundedRectangle(cornerRadius: 20).stroke(color , lineWidth: 1)
+                            }.shadow(radius: 5).padding(.horizontal, 10)
+                            .onTapGesture{
+                                animateCamera(coordinates: place.coordinates)
+                                showSheet = false
+                            }
+                    }
+                }
+            }.presentationDetents(Set(height)) //Con esto ponemos la altura del sheet
+        }.onAppear{
+            loadPlaces()
+        }
+    }
+    
+    func savePlace(name:String, fav:Bool, coordinates:CLLocationCoordinate2D){
+        let place = Place(name: name, coordinates: coordinates, fav: fav)
+        places.append(place)
+        savePlace()
+    }
+    
+    func clearForm(){
+        name = ""
+        fav = false
+        showPopUp = nil
+    }
+    
+    func animateCamera(coordinates: CLLocationCoordinate2D){
+        withAnimation{
+            position = MapCameraPosition.region(
+                MKCoordinateRegion(
+                    center: coordinates,
+                    span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+                )
+            )
+        }
+    }
+}
+
+extension FavPlaces{
+    
+    func savePlace(){
+        if let encodeData = try? JSONEncoder().encode(places){
+            UserDefaults.standard.set(encodeData, forKey: "places")
+        }
+    }
+    
+    func loadPlaces(){
+        if let savedPlaces = UserDefaults.standard.data(forKey: "places"),
+           let decodedPlaces = try? JSONDecoder().decode([Place].self, from: savedPlaces){
+            places = decodedPlaces
+        }
+    }
+    
+    func clearPlaces(){
+        UserDefaults.standard.removeObject(forKey: "places")
+        places = []
+    }
+}
+
+#Preview {
+    FavPlaces()
+}
